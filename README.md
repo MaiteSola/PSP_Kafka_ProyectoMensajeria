@@ -1,21 +1,27 @@
-🖨️ Kafka Print System - Gestión Avanzada de Impresión Distribuida
+# 🖨️ Kafka Print System - Gestión de Impresión Distribuida
 
-Este proyecto implementa un sistema distribuido robusto para la gestión de colas de impresión corporativas. Utilizando Apache Kafka en modo KRaft (sin Zookeeper), el sistema desacopla la recepción de documentos de su procesamiento físico, permitiendo escalabilidad horizontal, persistencia de datos y transformación en tiempo real.
+![Java](https://img.shields.io/badge/Java-17%2B-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
+![Apache Kafka](https://img.shields.io/badge/Apache_Kafka-231F20?style=for-the-badge&logo=apachekafka&logoColor=white)
+![Architecture](https://img.shields.io/badge/Architecture-EDA-blue?style=for-the-badge)
 
-🏗️ 1. Arquitectura del Sistema
-El diseño sigue una arquitectura orientada a eventos (EDA) con los siguientes patrones:
+Este proyecto implementa un sistema distribuido de alto rendimiento para la gestión de colas de impresión corporativas. Basado en una **Arquitectura Orientada a Eventos (EDA)** sobre Apache Kafka (modo KRaft), el sistema garantiza el desacoplamiento total entre productores y consumidores, asegurando escalabilidad horizontal, persistencia y tolerancia a fallos.
 
-Productor-Consumidor: Desacople entre empleados e impresoras.
+---
 
-Publicador-Suscriptor (Pub/Sub): Para realizar archivado y transformación en paralelo.
+## 🏗️ 1. Arquitectura del Sistema
 
-Enrutamiento por Contenido: El servicio transformador decide el destino según el tipo de impresión.
+El diseño cumple estrictamente con los requisitos de procesamiento paralelo y separación de responsabilidades:
 
-Particionado: Paralelismo real en la impresión (2 canales para color, 3 para B/N).
+### Patrones de Diseño Implementados
+* **Productor-Consumidor:** Desacople asíncrono entre la solicitud (Empleado) y la ejecución (Impresora).
+* **Publicador-Suscriptor (Pub/Sub):** El `TopicEntrada` es consumido simultáneamente por el *Archivador* y el *Transformador* sin competencia (Consumer Groups distintos).
+* **Enrutamiento por Contenido (Content-Based Routing):** El servicio transformador analiza el payload y decide el destino (`Color` vs `B/N`).
+* **Particionado Estratégico:**
+    * **Color:** 2 Particiones (Concurrencia para 2 impresoras).
+    * **B/N:** 3 Particiones (Concurrencia para 3 impresoras).
 
-Diagrama de Flujo de Datos
-Fragmento de código
-
+### Diagrama de Flujo de Datos
+```mermaid
 graph TD
     User((Empleado)) -->|JSON| TopicEntrada[Topic: solicitudes-impresion]
     
@@ -39,113 +45,107 @@ graph TD
     TBN --> PBN2[🖨️ Impresora B/N 2]
     TBN --> PBN3[🖨️ Impresora B/N 3]
     end
-Estructura del Mensaje (JSON)
-El sistema espera mensajes con este formato:
+Modelo de Datos (JSON)
+El payload estándar del sistema es:
 
 JSON
-
 {
-  "titulo": "Informe_Anual",
-  "documento": "Texto extenso que será paginado automáticamente...",
+  "titulo": "Informe_Trimestral",
+  "documento": "Texto extenso que será paginado automáticamente por el transformador...",
   "tipo": "Color",
   "sender": "Miguel Goyena"
 }
-🚀 2. Guía de Instalación (Desde Cero)
+🚀 2. Guía de Instalación y Despliegue
 Requisitos Previos
 Java JDK 17 o superior.
 
 Apache Kafka 4.1.1 (Binarios).
 
-Maven (para compilar el proyecto).
+Maven (Gestión de dependencias).
 
-PASO 1: Despliegue de Kafka (Infraestructura)
-Sigue estos comandos en PowerShell desde la carpeta de instalación de Kafka (ej: C:\kafka).
+PASO 1: Inicialización de Infraestructura (Kafka)
+Ejecutar en PowerShell desde la raíz de Kafka:
 
-Formatear el almacenamiento (Solo la primera vez):
-
-PowerShell
-
-# Genera un ID y cópialo
-.\bin\windows\kafka-storage.bat random-uuid
-
-# Formatea usando ese ID (Sustituye <UUID>)
-.\bin\windows\kafka-storage.bat format -t <UUID> -c .\config\kraft\server.properties
-Arrancar el servidor:
+Formatear Almacenamiento (Cluster ID):
 
 PowerShell
+$UUID = .\bin\windows\kafka-storage.bat random-uuid
+.\bin\windows\kafka-storage.bat format -t $UUID -c .\config\kraft\server.properties
+Arrancar Servidor:
 
+PowerShell
 .\bin\windows\kafka-server-start.bat .\config\kraft\server.properties
-(Mantener esta ventana abierta).
-
-Crear los Topics (Infraestructura): Abre una nueva terminal y ejecuta el script de aprovisionamiento:
+Aprovisionamiento de Topics:
 
 PowerShell
-
-# Topic Entrada (1 partición)
+# Entrada (1 partición)
 .\bin\windows\kafka-topics.bat --create --topic solicitudes-impresion --bootstrap-server localhost:9092
 
-# Topic Color (2 particiones -> 2 Impresoras)
+# Color (2 particiones para balanceo de carga)
 .\bin\windows\kafka-topics.bat --create --topic cola-impresion-color --partitions 2 --bootstrap-server localhost:9092
 
-# Topic B/N (3 particiones -> 3 Impresoras)
+# B/N (3 particiones para balanceo de carga)
 .\bin\windows\kafka-topics.bat --create --topic cola-impresion-bn --partitions 3 --bootstrap-server localhost:9092
-PASO 2: Ejecución del Software (Java)
-El orden de arranque es importante para ver el flujo completo. Ejecuta las siguientes clases desde tu IDE (Eclipse/IntelliJ) o terminal:
+PASO 2: Ejecución de Servicios (Java)
+Para validar el flujo completo, inicie los componentes en el siguiente orden:
 
-ServicioTransformador: El cerebro del sistema. Se quedará esperando mensajes.
+ServicioTransformador: Núcleo del sistema (Router & Paginador).
 
-ServicioArchivador: Creará carpetas en C:/impresiones_backup/.
+ServicioArchivador: Sistema de auditoría/backup.
 
-ImpresoraColor: Simula el hardware de impresión a color.
+ImpresoraColor: Simulación de hardware color.
 
-ImpresoraBN: Simula el hardware monocromo.
+ImpresoraBN: Simulación de hardware monocromo.
 
-EmpleadoProducer: ¡Arranca esto al final! Es la interfaz de usuario interactiva.
+EmpleadoProducer: Interfaz CLI para envío de trabajos.
 
-🎮 3. Manual de Usuario (Pruebas)
+🎮 3. Manual de Usuario y Pruebas
+El sistema cuenta con una CLI interactiva (EmpleadoProducer) para pruebas funcionales:
 
-El sistema incluye un Productor Interactivo. Al iniciar EmpleadoProducer, sigue las instrucciones en consola:
+Caso de Uso 1: Flujo Normal
+Iniciar EmpleadoProducer.
 
-Envío de Trabajos:
+Introducir Sender y seleccionar Tipo (Color o BN).
 
-Introduce tu nombre (Sender).
+Resultado esperado: El mensaje es procesado por el transformador y aparece únicamente en la consola de la impresora correspondiente.
 
-Selecciona tipo (Color o BN).
+Caso de Uso 2: Persistencia y Tolerancia a Fallos
+Detener las aplicaciones ImpresoraColor e ImpresoraBN.
 
-Escribe el contenido.
+Enviar varios trabajos desde el Productor.
 
-Resultado: Verás cómo el mensaje viaja por el Transformador y llega a la impresora correspondiente.
+Reiniciar las impresoras.
 
-Prueba de Resiliencia:
+Resultado esperado: Las impresoras reciben y procesan automáticamente los trabajos acumulados (Offset management).
 
-Prueba a cerrar las impresoras y enviar mensajes.
+Caso de Uso 3: Poison Pill (Apagado Remoto)
+En el prompt ¿Enviar otro documento? (s/n), seleccionar n.
 
-Al volver a abrirlas, se imprimirán automáticamente (Persistencia de Kafka).
+Resultado: El sistema emite un evento SHUTDOWN con privilegios de administrador que detiene graciosamente todos los microservicios conectados.
 
-Apagado Remoto (Poison Pill):
+🛠️ 4. Mantenimiento y Diagnóstico
+Comandos de Monitorización (Spying)
+Utilice estos comandos para inspeccionar el tráfico en tiempo real en ambas colas:
 
-Cuando el programa pregunte ¿Enviar otro documento? (s/n), escribe n.
-
-El sistema enviará una señal de SHUTDOWN que apagará automáticamente todos los servicios conectados (Impresoras, Transformador y Archivador) de forma segura.
-
-🛠️ 4. Mantenimiento y Operaciones
-
-Limpieza Total (Reset de Fábrica)
-Si necesitas reiniciar el entorno completamente:
-
-Detén el servidor Kafka (Ctrl + C).
-
-Borra la carpeta de logs temporales (normalmente C:\tmp\kafka-logs).
-
-Vuelve a ejecutar los pasos de "Formatear almacenamiento" y "Crear Topics".
-
-Comandos de Diagnóstico
-Si algo no funciona, usa estos comandos para ver qué pasa dentro de las tuberías:
+Monitorizar Cola COLOR:
 
 PowerShell
-
-# Ver mensajes en cola Color en tiempo real
 .\bin\windows\kafka-console-consumer.bat --topic cola-impresion-color --from-beginning --bootstrap-server localhost:9092
+Monitorizar Cola B/N:
 
-# Listar todos los topics activos
-.\bin\windows\kafka-topics.bat --list --bootstrap-server localhost:9092
+PowerShell
+.\bin\windows\kafka-console-consumer.bat --topic cola-impresion-bn --from-beginning --bootstrap-server localhost:9092
+Verificar Estado de Consumidores (Lag): Comando útil para ver si las impresoras tienen trabajo acumulado pendiente.
+
+PowerShell
+.\bin\windows\kafka-consumer-groups.bat --bootstrap-server localhost:9092 --describe --all-groups
+Limpieza del Entorno
+Para restablecer el sistema al estado inicial (borrado de datos):
+
+Detener Kafka.
+
+Eliminar carpeta de logs (ej: C:\tmp\kafka-logs).
+
+Reformatear almacenamiento (ver Paso 1).
+
+Desarrollado por: Maite Sola Asignatura: Programación de Servicios y Procesos (PSP)
